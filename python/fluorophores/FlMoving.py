@@ -37,7 +37,7 @@ class FlMoving(Fluorophore):
              posfunction = self.posfunction
              posh = np.zeros(len(posfunction))
              for k in reversed(range(len(posfunction))):
-                  posh[k] = posfunction[k](time)
+                  posh[k] = np.ravel(posfunction[k](time))[0]
         else:
              raise ValueError(f"Posmode {posmode} not implemented.")
         
@@ -47,7 +47,7 @@ class FlMoving(Fluorophore):
     
     def makediffusion(self, 
                       D, # um^2/s
-                      dt,  # us
+                      dt,  # ms
                       startpos=np.array([0,0,0], dtype=float), 
                       dim=2,  # number of dimensions to simulate, 2 -> 2D, 3-> 3D
                       numpoints=10000, 

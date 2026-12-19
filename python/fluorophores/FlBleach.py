@@ -13,11 +13,16 @@ class FlBleach(Fluorophore):
             return 0
         intensity = self.brightness*I0*dwelltime
         
-        Io = np.minimum(intensity, remainingphotons)
-        if np.all(Io == 0) and np.all(phfac == 0):
+        # intensity is detected (includes the pinhole factor phfac), the
+        # budget counts emitted photons: compare like with like, so the
+        # remaining budget can never go negative. fmin ignores NaN
+        # (inf*0 when phfac == 0), as MATLAB's min does.
+        with np.errstate(invalid='ignore'):
+            Io = np.fmin(intensity, remainingphotons*phfac)
+        if np.all(phfac == 0):
             self.remainingphotons = remainingphotons
         else:
-            self.remainingphotons=remainingphotons - Io/phfac
+            self.remainingphotons = remainingphotons - Io/phfac
 
         return Io
     

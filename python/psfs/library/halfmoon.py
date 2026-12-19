@@ -17,6 +17,9 @@ def halfmoon(sys, E, r, t, p):
     idx = 2*idx - 1
     phase = idx*(-1 + 0j)  # np.exp((np.pi)*1j)
     phase[p>=0] = phase[p>=0]*np.exp(sys['delshift']*1j)
-    E *= phase
+    if np.ndim(E) == 1:
+        # polarization vector (3,) from linear/circular applied first
+        E = np.asarray(E)[:, None, None]
+    E = E * phase
 
     return E

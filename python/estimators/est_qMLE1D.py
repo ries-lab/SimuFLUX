@@ -1,13 +1,11 @@
 import numpy as np
 
 def est_qMLE1D(photonsi, L):
+    photonsi = np.ravel(np.asarray(photonsi, dtype=float))
     if len(photonsi)>3:
         i1, i2, i0 = 2, 0, 4
     else:
         i1, i2, i0 = 0, 1, 2
-
-    if isinstance(photonsi, list):
-        photonsi = np.array(photonsi)
 
     maxrange=L
     # pi = photonsi/(photonsi[i1]+photonsi[i2])
@@ -24,6 +22,7 @@ def est_qMLE1D(photonsi, L):
         xest=xest1
     else:
         xest=xest2
+    xest = np.atleast_1d(np.asarray(xest, dtype=float)).copy()
     xest[np.abs(xest)>maxrange] =np.nan  # deviation of Gaussian from Donut
 
     return xest

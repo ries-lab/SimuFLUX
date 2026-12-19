@@ -39,7 +39,7 @@ sim.posgalvo=[0 0 0];sim.posEOD=[0 0 0];sim.time=0;
 fl2=FlMoveBleach;
 fl2.photonbudget=25000;
 fl2.brightness=200;
-updatetime=0.01; %us
+updatetime=0.01; %ms
 stepsize=16; %nm
 dwelltime=28; %ms
 fl2.makesteps(stepsize,dwelltime, updatetime,angle=0,startpos=[50,0,0])
@@ -70,7 +70,7 @@ reps=1;
 stdx=0*frequencies;stdxrel=stdx;
 for k=1:length(frequencies)
     posfl=[0 0 0];
-    fl3.posfunction={@(t) amplitude*sin(frequencies(k)*t)+posfl(1), @(t) 0*t+posfl(2), @(t) 0*t+posfl(3)};    
+    fl3.posfunction={@(t) amplitude*sin(2*pi*frequencies(k)*t)+posfl(1), @(t) 0*t+posfl(2), @(t) 0*t+posfl(3)};    
     sim.fluorophores=fl3;sim.posgalvo=[0 0 0];sim.posEOD=[0 0 0];sim.time=0;
     out=sim.runSequence("repetitions",reps);
     filter=out.loc.itr==max(out.loc.itr)&out.loc.vld==1;
@@ -80,17 +80,17 @@ for k=1:length(frequencies)
 end
 
 semilogx(frequencies,stdxrel)
-xlabel('frequncy (kHz)')
+xlabel('frequency (kHz)')
 ylabel('std(x)/sCRB(x)')
 title("vibrations: frequency")
 hold on
 
-frequency=0.1;
+frequency=0.1; %kHz
 amplitudes=0:2:10;
 stdxa=0*amplitudes;stdxrela=stdxa;
 for k=1:length(amplitudes)
     posfl=[0 0 0];
-    fl3.posfunction={@(t) amplitudes(k)*sin(frequency*t)+posfl(1), @(t) 0*t+posfl(2), @(t) 0*t+posfl(3)};    
+    fl3.posfunction={@(t) amplitudes(k)*sin(2*pi*frequency*t)+posfl(1), @(t) 0*t+posfl(2), @(t) 0*t+posfl(3)};    
     sim.fluorophores=fl3;sim.posgalvo=[0 0 0];sim.posEOD=[0 0 0];sim.time=0;
     out=sim.runSequence("repetitions",reps);
     filter=out.loc.itr==max(out.loc.itr)&out.loc.vld==1;

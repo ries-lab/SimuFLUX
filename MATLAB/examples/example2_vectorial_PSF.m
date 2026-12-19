@@ -132,9 +132,11 @@ psfab=psf_vec2.imagestack("vortex");
 %% Zero offset
 %now let's add an offset to the PSF to make the minium non-zero
 psf_vec.zerooffset=0.005;
+seq={"donut","estdonut"}; %pattern "donut" uses psf_vec, compare with first section
 out=sim.runSequence(seq);
 disp("zero offset = " + psf_vec.zerooffset + ":")
 sim.summarize_results(out);
+psf_vec.zerooffset=0; %reset to true zero
 
 %% bead size
 psf_vec2.setpinhole("AU",1);

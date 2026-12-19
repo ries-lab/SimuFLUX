@@ -55,7 +55,7 @@ classdef FlMoving<Fluorophore
             arguments
                 obj
                 D %um^2/s
-                dt %us
+                dt %ms
                 args.startpos=[0 0 0]
                 args.dim=2;
                 args.numpoints=10000;

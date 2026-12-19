@@ -43,13 +43,13 @@ def field(sys, out):
 
     if sys.get('phaseImage', False):
         plt.figure()
-        plt.imshow(np.angle(E[0, :, :]).squeeze(), [np.min(np.angle(E[0, :, :])), np.max(np.angle(E[0, :, :]))])
+        plt.imshow(np.angle(E[0, :, :]).squeeze(), vmin=np.min(np.angle(E[0, :, :])), vmax=np.max(np.angle(E[0, :, :])))
         plt.figure()
-        plt.imshow(np.angle(E[1, :, :]).squeeze(), [np.min(np.angle(E[1, :, :])), np.max(np.angle(E[1, :, :]))])
+        plt.imshow(np.angle(E[1, :, :]).squeeze(), vmin=np.min(np.angle(E[1, :, :])), vmax=np.max(np.angle(E[1, :, :])))
 
     if sys.get('intImage', False):
         plt.figure()
-        plt.imshow(np.abs(E[0, :, :]).squeeze(), [np.min(np.abs(E[0, :, :])), np.max(np.abs(E[0, :, :]))])
+        plt.imshow(np.abs(E[0, :, :]).squeeze(), vmin=np.min(np.abs(E[0, :, :])), vmax=np.max(np.abs(E[0, :, :])))
         plt.figure()
         plt.plot(np.abs(E[0, :, 29]))
 

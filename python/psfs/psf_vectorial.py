@@ -1,5 +1,6 @@
 
 # import time
+import copy
 import os
 import pathlib
 from dataclasses import dataclass
@@ -22,24 +23,41 @@ class PSFStruct:
 class Interpolator:
     """ Thin wrapper to support nearest neighbor interpolation only out of bounds.
     
-    Mimics how we use griddedInterpolant in the MATLAB version. """
+    Mimics how we use griddedInterpolant(..., 'cubic', 'nearest') in the MATLAB
+    version: query points inside the grid are interpolated with `method`,
+    points outside the grid (per point, review P1) get the value of the
+    nearest grid point. """
     def __init__(self, points, values, method='cubic'):
         self.inbounds_interp = RegularGridInterpolator(points, 
                                                        values, 
                                                        method = method, 
-                                                       bounds_error = True,
+                                                       bounds_error = False,
                                                        fill_value = np.nan)
         self.outofbounds_interp = RegularGridInterpolator(points, 
                                                           values, 
                                                           method = 'nearest', 
                                                           bounds_error = False,
                                                           fill_value = None)
+        grid = self.inbounds_interp.grid
+        self._lower = np.array([np.min(g) for g in grid])
+        self._upper = np.array([np.max(g) for g in grid])
+
     def __call__(self, xi):
-        try:
-            return self.inbounds_interp(xi)
-        except ValueError:
-            # out of bounds, use nearest neighbor
-            return self.outofbounds_interp(xi)
+        xi = np.asarray(xi, dtype=float)
+        ndim = len(self._lower)
+        pts = xi.reshape(-1, ndim)
+        inbounds = np.all((pts >= self._lower) & (pts <= self._upper), axis=1)
+        result = np.empty(pts.shape[0], dtype=np.result_type(self.values.dtype, float))
+        if np.any(inbounds):
+            result[inbounds] = self.inbounds_interp(pts[inbounds])
+        if not np.all(inbounds):
+            # out of bounds (or NaN), use nearest neighbor
+            result[~inbounds] = self.outofbounds_interp(pts[~inbounds])
+        return result.reshape(xi.shape[:-1])
+
+    @property
+    def method(self):
+        return self.inbounds_interp.method
         
     @property
     def values(self):
@@ -50,11 +68,15 @@ class Interpolator:
         return self.inbounds_interp.grid
     
 
+def _nonempty(Zr):
+    return Zr is not None and np.size(Zr) > 0
+
 def addzernikeaberrations(sys, addpar):
-    if 'Zr' in sys:
-        sys['Ei'].append('zernike')
-    elif 'Zr' in addpar:
-        sys['Ei'].append('zernike')
+    # as MATLAB: only add the zernike modifier for a non-empty Zr (review P10)
+    if _nonempty(sys.get('Zr')):
+        sys['Ei'] = list(sys['Ei']) + ['zernike']
+    elif _nonempty(addpar.get('Zr')):
+        sys['Ei'] = list(sys['Ei']) + ['zernike']
         sys['Zr'] = addpar['Zr']
     return sys
 
@@ -68,25 +90,103 @@ def range4PSF(psf,dr,dz):
     return nx, nx, nz
 
 def meshgrid4PSF(psf,dr,dz):
-    nx, nz = range4PSF(psf,dr,dz)
-    X, Y, Z = np.meshgrid(nx, nx, nz)
+    nx, ny, nz = range4PSF(psf,dr,dz)
+    X, Y, Z = np.meshgrid(nx, ny, nz, indexing='ij')
     
     return X, Y, Z
 
+def flatten_numbers(Lxs):
+    """ Flatten a scalar, list (possibly nested, e.g. [d, [x, y]]) or array
+    into a list of floats. None gives an empty list. """
+    if Lxs is None:
+        return []
+    if isinstance(Lxs, (list, tuple)):
+        return [v for x in Lxs for v in flatten_numbers(x)]
+    return [float(v) for v in np.ravel(np.asarray(Lxs, dtype=float))]
+
+def _num2str(x):
+    # integers without decimals (0.0 -> "0", as MATLAB num2str), otherwise the
+    # shortest repr that round-trips (unique)
+    if np.isfinite(x) and float(x).is_integer():
+        return str(int(x))
+    return repr(float(x))
+
 def genkey(phasepattern, Lxs=None):
+    """ Key under which a PSF is cached: phasepattern followed by the
+    number(s) in Lxs. The number formatting is canonical, so that
+    0, 0.0, [0], np.array([0.]) all give e.g. "vortex0" (review P11).
+    Several numbers (pinhole: [diameter, offsetx, offsety]) are concatenated
+    without separator, as before (e.g. "pinhole63300", used in example 8).
+    This is ambiguous in principle, but pinhole PSFs are always recalculated
+    by setpinhole and accessed via self.PSFph. """
     if Lxs is None:
         return f"{phasepattern}"
-    elif isinstance(Lxs, (int, float)):
-        Lx = [[Lxs]]
-    else:
-        # list or array (we hope)
-        Lx = list(Lxs.copy())
-        for i, x in enumerate(Lxs):
-            if not isinstance(x , list):
-                Lx[i] = [x]
+    return f"{phasepattern}" + "".join(_num2str(x) for x in flatten_numbers(Lxs))
 
-    # unlist
-    return f"{phasepattern}" + "".join([str(x) for xs in Lx for x in xs])
+def focusplaneindex(nz):
+    """ 0-based index of the central (focal) z-plane. Equals MATLAB
+    ceil(nz/2) and round(nz/2) (1-based) for odd and even nz (review P3, P9). """
+    return (int(nz) - 1) // 2
+
+def parse_pinhole_args(*args, **kwargs):
+    """ Parse the arguments of PsfVectorial.setpinhole.
+
+    Returns a dict with AU (float), diameter (float/int or None) and offset
+    (list of 2 floats). See PsfVectorial.setpinhole for the call forms. """
+    names = {'au': 'AU', 'diameter': 'diameter', 'offset': 'offset',
+             'lambda': 'lambda', 'lambda_nm': 'lambda'}
+    given = {}
+
+    def assign(name, value):
+        try:
+            canonical = names[str(name).lower()]
+        except KeyError:
+            raise TypeError(f"setpinhole: unknown parameter {name!r}; "
+                            "use AU, diameter or offset") from None
+        if canonical in given:
+            raise TypeError(f"setpinhole: {canonical} given more than once")
+        given[canonical] = value
+
+    if len(args) > 0 and isinstance(args[0], str):
+        # MATLAB style name-value pairs: setpinhole("AU", 1, "offset", [x, y])
+        if len(args) % 2 != 0:
+            raise TypeError("setpinhole: name-value arguments must come in pairs")
+        for name, value in zip(args[0::2], args[1::2]):
+            assign(name, value)
+    else:
+        # old Python positional signature (lambda_nm, AU, diameter, offset)
+        if len(args) > 4:
+            raise TypeError("setpinhole: too many positional arguments")
+        for name, value in zip(('lambda', 'AU', 'diameter', 'offset'), args):
+            assign(name, value)
+    for name, value in kwargs.items():
+        assign(name, value)
+
+    if given.get('lambda') is not None:
+        import warnings
+        warnings.warn("PsfVectorial.setpinhole: lambda is ignored, the Airy "
+                      "unit is computed with sys['loem'] and sys['NA'].",
+                      stacklevel=3)
+
+    AU = given.get('AU', 1)
+    AU = 1. if AU is None else float(flatten_numbers(AU)[0])
+
+    diameter = given.get('diameter', None)
+    if diameter is not None:
+        d = flatten_numbers(diameter)
+        if len(d) == 0:
+            diameter = None  # [] as in MATLAB: compute from AU
+        elif len(d) != 1:
+            raise ValueError('PSF_vectorial.setpinhole: diameter needs to be a scalar')
+        else:
+            diameter = int(d[0]) if d[0].is_integer() else d[0]
+
+    offset = given.get('offset', None)
+    offset = [0., 0.] if offset is None else flatten_numbers(offset)
+    if len(offset) != 2:
+        raise ValueError('PSF_vectorial.setpinhole: offset needs to have two entries [x,y]')
+
+    return {'AU': AU, 'diameter': diameter, 'offset': offset}
 
 class PsfVectorial(Psf):
     """
@@ -162,6 +262,8 @@ class PsfVectorial(Psf):
                 self.setpinhole(**self.pinholepar)
 
     def intensity(self, flpos, patternpos, phasepattern, L=None):
+        if L is None:
+            L = 0
         key = genkey(phasepattern, L)
 
         try:
@@ -182,15 +284,21 @@ class PsfVectorial(Psf):
         return idet, phfac
     
     def calculatePSFs(self, phasepattern, Lxs=None, forcecalculation=False):
+        if Lxs is None:
+            # safety, but not so safe so alert the user
+            Lxs = 0
+            print("Warning! Unknown Lxs. Using a default of 0.")
         key = genkey(phasepattern, Lxs)
 
         if key in self.PSFs and not forcecalculation:
             return key
-        
-        if Lxs is None:
-            # safety, but not so safe so alert the user
-            Lxs = [0]
-            print("Warning! Unknown Lxs. Using a default of [0].")
+
+        # numbers in Lxs as a flat list of floats; Lx[0] is the scalar zero
+        # position (halfmoon, tophat) or the pinhole diameter. Avoids
+        # float(<array>), which fails for numpy >= 2.4 (review P2, E1)
+        Lx = flatten_numbers(Lxs)
+        if len(Lx) == 0:
+            Lx = [0.]
         
         intmethod = 'cubic' # linear,cubic?
         bounds_error = False
@@ -199,9 +307,11 @@ class PsfVectorial(Psf):
         
         print(f"{key}, ", end="")
 
-        opt = self.parameters['opt']
-        out = self.parameters['addpar']
-        sys = self.parameters['sys']
+        # work on copies: the PSF calculation must not change the stored
+        # parameters (MATLAB value semantics, review P4)
+        opt = copy.deepcopy(self.parameters['opt'])
+        out = copy.deepcopy(self.parameters['addpar'])
+        sys = copy.deepcopy(self.parameters['sys'])
 
         fwhm = 0.51*sys['lo']/sys['NA']*1e9
         self.sigma = fwhm/2.35
@@ -210,7 +320,8 @@ class PsfVectorial(Psf):
             sys['Ei'] = ['circular']
             outc = effField(sys, out, opt)
             outc = effIntensity(sys, outc)
-            zmid=int(np.ceil(outc['I'].shape[2]/2))
+            # focal plane; MATLAB ceil(nz/2) is 1-based (review P3)
+            zmid = focusplaneindex(outc['I'].shape[2])
             self.normfactgauss=np.max(outc['I'][:,:,zmid])  # normalized to max =1
 
         if phasepattern == "flat":
@@ -236,7 +347,7 @@ class PsfVectorial(Psf):
             # convert L into phase
             dxdphi = 1.4  # nm/degree, from LSA paper Deguchi
             # dzdphi = -3.6  #nm/degree
-            sys['delshift'] = np.deg2rad(float(Lxs)/dxdphi)
+            sys['delshift'] = np.deg2rad(Lx[0]/dxdphi)
             sys['Ei'] = ['halfmoon', 'linear']
             sys = addzernikeaberrations(sys, out)
             out = effField(sys, out, opt)
@@ -265,15 +376,16 @@ class PsfVectorial(Psf):
         elif phasepattern == "pinhole":
             sys['Ei'] = ['circular']
             sys = addzernikeaberrations(sys, out)
-            phdiameter = float(Lxs[0])
-            if len(Lxs) == 3:
-                phpos = [float(Lxs[1]), float(Lxs[2])]
+            phdiameter = Lx[0]
+            if len(Lx) == 3:
+                phpos = [Lx[1], Lx[2]]
             else:
                 phpos = [0, 0]
             out = effField(sys, out, opt)
             out = effIntensity(sys, out)
             psfg = out['I'].squeeze()
-            norm = psfg[:,:,int(round(psfg.shape[2]/2))].sum()
+            # focal plane; MATLAB round(end/2) is 1-based (review P9)
+            norm = psfg[:,:,focusplaneindex(psfg.shape[2])].sum()
             psfg /= norm
             pixelsize = opt['pixSize']*1e9
             nx = np.arange(psfg.shape[0])
@@ -293,7 +405,7 @@ class PsfVectorial(Psf):
             self.PSFs[key] = PSFdonut
         elif phasepattern == "tophat":
             dzdphi = -3.6  #nm/degree
-            sys['delshift'] = np.deg2rad(float(Lxs)/dzdphi)
+            sys['delshift'] = np.deg2rad(Lx[0]/dzdphi)
             sys['Ei'] = ['pishift', 'circular']
             sys = addzernikeaberrations(sys, out)
             out = effField(sys, out, opt)
@@ -358,29 +470,39 @@ class PsfVectorial(Psf):
         
         return psfo
     
-    def setpinhole(self, lambda_nm=600, AU=1, diameter=None, offset=[0,0]):
+    def setpinhole(self, *args, **kwargs):
         """
-        Sets the pinhole size based on given parameters.
+        Sets the pinhole (detection PSF convolved with a disc), as MATLAB
+        PsfVectorial.setpinhole(obj, 'AU', 1, 'diameter', [], 'offset', [0 0]).
 
-        Parameters
+        Parameters (name-value, all optional)
         ----------
-        lambda_nm (float): Wavelength in nm (default: 600 nm)
-        AU (float): Airy unit scaling factor (default: 1)
-        diameter (float or None): Pinhole diameter in nm (default: computed if None)
-        NA (float): Numerical aperture (default: 1.5)
-        refractive_index (float): Medium refractive index (default: 1.5)
+        AU (float): pinhole diameter in Airy units at the emission wavelength
+            sys['loem'] (default: 1). Used if diameter is not given.
+        diameter (float or None): pinhole diameter in nm (default: None,
+            computed from AU).
+        offset (2 entries): pinhole offset [x, y] in nm (default: [0, 0]).
+        lambda_nm / lambda: accepted for compatibility but ignored (as in
+            MATLAB); the Airy unit is computed with sys['loem'].
+
+        Accepted call forms:
+            setpinhole(AU=1), setpinhole(diameter=600, offset=[100, 0])
+            setpinhole("AU", 1, "offset", [360, 0])   # MATLAB style
+            setpinhole(600, 1)    # old positional (lambda_nm, AU, diameter, offset)
         """
-        if len(offset) != 2:
-            raise ValueError('PSF_vectorial.setpinhole: offset needs to have two entries [x,y]')
+        par = parse_pinhole_args(*args, **kwargs)
+        AU, diameter, offset = par['AU'], par['diameter'], par['offset']
         
         # Compute diameter if not provided
         if diameter is None:
-            diameter = np.round(AU*1.22*self.parameters['sys']['loem']*1e9/self.parameters['sys']['NA']).astype(int)
+            diameter = int(np.round(AU*1.22*self.parameters['sys']['loem']*1e9/self.parameters['sys']['NA']))
             # print(f"calculated diameter is: {diameter}")
 
         phdefined = self.PSFph is not None and self.pinholepar is not None
-        notchanged = phdefined and (diameter == self.pinholepar['diameter']) and offset == self.pinholepar['offset']
-        calculated = notchanged and genkey('pinhole', [diameter,offset]) in self.PSFs.keys()
+        notchanged = (phdefined and (diameter == self.pinholepar['diameter'])
+                      and np.array_equal(np.asarray(offset, dtype=float),
+                                         np.asarray(self.pinholepar['offset'], dtype=float)))
+        calculated = notchanged and genkey('pinhole', [diameter, *offset]) in self.PSFs.keys()
 
         if not calculated:
             self.PSFph = self.calculatePSFs('pinhole',
@@ -409,4 +531,4 @@ class PsfVectorial(Psf):
         return vout.transpose(1,0,2), psf.interp.grid
     
     def normfactor(self, phasemask, number):
-        return self.PSFs[f"{phasemask}{number}"].normalization
+        return self.PSFs[genkey(phasemask, number)].normalization

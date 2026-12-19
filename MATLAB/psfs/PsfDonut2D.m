@@ -15,7 +15,7 @@ classdef PsfDonut2D<Psf
             io=2.7726*rs2.*exp(-2.7726*rs2)+zerooffset;
             if obj.sigmaz>0
                 phfac=obj.pinholezfac(flposrel);
-                io=io*phfac;
+                io=io.*phfac;
             else
                 phfac=ones(size(io));
             end

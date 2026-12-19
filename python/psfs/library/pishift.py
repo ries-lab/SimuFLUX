@@ -21,6 +21,9 @@ def pishift(sys, E, r, t, p):
     if "delshift" in sys.keys():
         phase[r<=RADSHIFT] *= np.exp(sys['delshift']*1j)
 
-    E *= phase
+    if np.ndim(E) == 1:
+        # polarization vector (3,) from linear/circular applied first
+        E = np.asarray(E)[:, None, None]
+    E = E * phase
 
     return E

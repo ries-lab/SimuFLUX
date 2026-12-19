@@ -20,9 +20,11 @@ def phaseramp(sys, E, r, t, p):
     p, r = cart2pol(xx, yy)
     
     e = np.exp(1j * p)
-    try:
-        E = E * np.tile(e, (E.shape[0], 1))
-    except AttributeError:
-        E *= e
+    # broadcast over the leading polarization axis (if any), so that the
+    # modifier works at any position in sys['Ei'] (review P5)
+    if np.ndim(E) == 1:
+        # polarization vector (3,) from linear/circular applied first
+        E = np.asarray(E)[:, None, None]
+    E = E * e
 
     return E

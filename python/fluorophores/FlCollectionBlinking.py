@@ -14,7 +14,7 @@ class FlCollectionBlinking(FlCollection):
                           'toffsmlm': 1e5,
                           'photonbudget': 1000,
                           'activations': 1e6,
-                          'brightness': 1000}  # starton, tonsmlm, toffsmlm, microseconds
+                          'brightness': 1000}  # tonsmlm, toffsmlm in ms
         
     def position(self, time, props=None):
         flall = self.flall

@@ -18,8 +18,14 @@ class FlBlinkBleach(Fluorophore):
         fraction = self.measure(dwelltime, time)
         intensity = (self.brightness)*I0*dwelltime*fraction
         remainingphotons = self.remainingphotons
-        Io = np.minimum(intensity, remainingphotons)
-        self.remainingphotons = remainingphotons-Io/phfac
+        if remainingphotons <= 0:
+            return 0*intensity
+        # detected intensity vs remaining emitted photons times detection
+        # factor (see FlBleach.intensity)
+        with np.errstate(invalid='ignore'):
+            Io = np.fmin(intensity, remainingphotons*phfac)
+        if not np.all(phfac == 0):
+            self.remainingphotons = remainingphotons-Io/phfac
 
         return Io
 
@@ -29,6 +35,8 @@ class FlBlinkBleach(Fluorophore):
         self.time = 0
 
     def reset(self, time=None):
+        if time is None:
+            time = 0
         self.makeblinkingtrace()
         if not self.starton:
             self.blinkingtrace[:,2] -= np.random.rand()*self.blinkingtrace[-1,2]/2
@@ -42,6 +50,7 @@ class FlBlinkBleach(Fluorophore):
         
         if t>(trace[-1,2]-dwelltime*2):  #outside range
             self.extendblinkingtrace()  # extend blinkingtrace
+            trace = self.blinkingtrace  # refresh local reference
     
         ind1 = self.tind
         if trace[ind1,2] > t:  #time asked that was before

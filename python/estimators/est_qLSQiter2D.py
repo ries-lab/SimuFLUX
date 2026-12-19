@@ -4,6 +4,7 @@ def est_qLSQiter2D(photonsi, L, probecenter=None, iter=15, eps=0.1):
     """
     Eilers 2.64, k=1
     """
+    photonsi = np.ravel(np.asarray(photonsi, dtype=float))
     if probecenter is None:
         probecenter = len(photonsi) % 2
     orbitpoints = len(photonsi) - probecenter

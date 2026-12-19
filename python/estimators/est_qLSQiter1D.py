@@ -7,6 +7,7 @@ def est_qLSQiter1D(photonsi, L, iter=15, eps=0.1, xestin=0):
     eps and xestin in nm
     """
 
+    photonsi = np.ravel(np.asarray(photonsi, dtype=float))
     if len(photonsi) == 2:
         itfun = iteration
     elif len(photonsi) == 3:
@@ -16,16 +17,15 @@ def est_qLSQiter1D(photonsi, L, iter=15, eps=0.1, xestin=0):
 
     pi = photonsi / np.sum(photonsi)
     # xest = np.array([0.0])
+    xestin = float(np.ravel(xestin)[0])
     xest = xestin
     for _ in range(iter):
-        try:
-            xo = xest.copy()
-        except AttributeError:
-            xo = xest
-        xest = itfun(pi, xest, L)
+        xo = xest
+        xest = float(itfun(pi, xest, L))
         if np.sum((xest - xo)**2) < eps**2:
             break
     # xest = np.clip(xest, -L, L) # avoid crazy high numbers
+    xest = np.atleast_1d(xest)  # always return a 1-element array
     xest[np.abs(xest-xestin)>1.3*L] = np.nan
     return xest
 

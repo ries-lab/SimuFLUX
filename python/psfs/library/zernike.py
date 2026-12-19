@@ -35,7 +35,8 @@ import numpy as np
 from .zernfun import zernfun
 
 def zernike(sys, E, r, t, p):
-    Zr = sys['Zr']
+    # accept lists / 1-D [n, l, amplitude] as well as (k, 3) arrays (review P10)
+    Zr = np.atleast_2d(np.asarray(sys['Zr'], dtype=float))
 
     r = np.minimum(r, 1)  # Calculated only for r < 1, then extended
     e = np.zeros_like(r)
@@ -50,10 +51,11 @@ def zernike(sys, E, r, t, p):
     #    e += W['defoc'] * t  # r^2
 
     #E=E.*repmat(exp(2i*pi*e),size(E,1),1);  %B = repmat(A,m,n) returns an array containing m x n copies of A in the row and column dimensions.
-    try:
-        E *= np.exp(2j * np.pi * e)  # Multiply E with the phase factor
-    except ValueError:
-        # scale up to 3D
-        E = E[:,None,None] * np.exp(2j * np.pi * e)[None,...]
+    # Multiply E with the phase factor; broadcasts over the leading
+    # polarization axis if E is (3, n, n) and works for scalar E as well
+    if np.ndim(E) == 1:
+        # polarization vector (3,) from linear/circular applied first
+        E = np.asarray(E)[:, None, None]
+    E = E * np.exp(2j * np.pi * e)
 
     return E
