@@ -50,7 +50,9 @@ subplot(2,2,1)
 hold off; plot(out.loc.loccounter, out.loc.xnm);hold on; plot(out.loc.loccounter,out.loc.xfl1)%;hold on; plot(out.loc.loccounter,out.loc.xgalvo)
 xlabel('time (localizations)'); ylabel('x position (nm)'); 
 hold on; plot(out.loc.loccounter, out.loc.ynm);hold on; plot(out.loc.loccounter,out.loc.yfl1)%;hold on; plot(out.loc.loccounter,out.loc.ygalvo)
-plot([indlost,indlost],[min(out.loc.ynm),max(out.loc.ynm)])
+if ~isempty(indlost) % empty if the track was never within maxerr (short trace after background abort)
+    plot([indlost,indlost],[min(out.loc.ynm),max(out.loc.ynm)])
+end
 xlabel('time (localizations)'); ylabel('x position (nm)'); 
 legend('x estimated position','x fluorophore position','y estimated position','y fluorophore position')
 
@@ -505,8 +507,12 @@ for d=1:length(Ds)
         fl.makediffusion(D,0.003)
         sim.fluorophores=fl;
         out=sim.runSequence(repetitions=1,resetfluorophores=true);
-        err=sqrt((out.loc.xnm-out.loc.xfl1).^2+(out.loc.ynm-out.loc.yfl1).^2);
-        indlost=find(err<maxerr, 1,'last');
+        if isfield(out,'loc')
+            err=sqrt((out.loc.xnm-out.loc.xfl1).^2+(out.loc.ynm-out.loc.yfl1).^2);
+            indlost=find(err<maxerr, 1,'last');
+        else % no localization: no photons before the background abort (fluorophore lost at start)
+            indlost=[];
+        end
         if isempty(indlost)
             indlost=0;
             rmse(d,k,:)=NaN*[1 1 1];
