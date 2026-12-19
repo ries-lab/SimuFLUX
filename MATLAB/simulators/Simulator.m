@@ -59,7 +59,7 @@ classdef Simulator<handle
                 args.orbitL=100; % diameter of scan pattern
                 args.probecenter=true; % if to perform a central measurement (cfr check)
                 args.orbitorder=[]; %change the order of measurement points. Can create problems with some estimators
-                args.pointdwelltime=.01; %us length of a point measurement. Single value, vactor with length of pattern or vector with length 2, then the second value is used for central measurement
+                args.pointdwelltime=.01; %ms length of a point measurement. Single value, vactor with length of pattern or vector with length 2, then the second value is used for central measurement
                 args.laserpower=1; %usually we use relative, but can also be absolute. This value is multiplied on the fluorophore brightness
                 args.repetitions=1; %repetitions of the pattern scan before position estimation
                 args.dim=1:2; %dimensions in which the scan is performed
@@ -246,7 +246,7 @@ classdef Simulator<handle
                             obj.posgalvo(component.dim)=posgalvo(component.dim);obj.posEOD(component.dim)=posEOD(component.dim);
                             obj.time=obj.time+deadtimes.positionupdate;
                         case "background"
-                            component_par=replaceinlist(component.parameters,'patternpos',scanout.par.patternpos,'L',scanout.par.L,...
+                            component_par=replaceinlist(component.parameters,'patternpos',scanout.par.pattern.pos,'L',scanout.par.L,...
                                 'probecenter',scanout.par.probecenter,'bg_photons_gt',scanout.bg_photons_gt, ...
                                 'background_estimated',obj.background_estimated,'iteration',s);
                             scanout=component.functionhandle(scanout,component_par{:});
@@ -598,6 +598,7 @@ classdef Simulator<handle
                 so.phot(k)=stats.phot;
                 statsall(k)=stats;
             end
+            fl.pos(args.dimscan)=posold; % restore original fluorophore position
             so.stdrel=so.std./so.sCRB;
             so.biasrel=so.bias./so.pos;
             so.xcoords=xcoords;
@@ -625,7 +626,6 @@ classdef Simulator<handle
                     end
                 end
                 ylabel(ylab + " (nm)")
-                fl.pos(args.dimscan)=posold;
                 % hold off
     
                 % yyaxis right

@@ -30,7 +30,7 @@ laserpowers=[10 100 100000]/0.88;
 clear results
 for l=1:length(laserpowers)
     for k=1:length(allrepetitions)
-        pointdwelltime=pointdwelltimerep/allrepetitions(k);%us
+        pointdwelltime=pointdwelltimerep/allrepetitions(k);%ms
         sim.definePattern("donut4", psf_donut, makepattern="orbitscan", orbitpoints=orbitpoints, ...
         probecenter=probecenter,orbitL=L,pointdwelltime=pointdwelltime,laserpower=laserpowers(l),repetitions=allrepetitions(k));
         out=sim.runSequence({"donut4","estsq"},maxlocs=3000);

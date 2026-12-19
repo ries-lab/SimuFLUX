@@ -100,7 +100,7 @@ classdef SimSequencefile<Simulator
             if ~isfield(obj.sequence,'maxOffTime') || ~isnumeric(obj.sequence.maxOffTime)&&strcmp(obj.sequence.maxOffTime,'unspecified')
                 maxOffTime=3; %ms
             else
-                maxOffTime=obj.sequence.maxOffTime*1e6; % to us
+                maxOffTime=obj.sequence.maxOffTime*1e3; % s to ms
             end
             offtimestamp=0;
 
@@ -141,7 +141,7 @@ classdef SimSequencefile<Simulator
                         probecenter=false;
                         cfr=-1;
                     end
-                    minphot=itrs(itr).bgcThreshold*scanouth.time.patterntotaltime*1e-6;
+                    minphot=itrs(itr).bgcThreshold*scanouth.time.patterntotaltime*1e-3; % Hz * ms -> photons
                     if sum(scanouth.phot)<minphot 
                         if scanouth.time.averagetime>offtimestamp+maxOffTime
                             abortphot=true;
@@ -200,12 +200,12 @@ classdef SimSequencefile<Simulator
                         
                         % orbittime=scanout.patterntotaltime/(1+probecenter*obj.sequence.ctrDwellFactor);
                         % out.loc.efo=out.loc.eco/(orbittime)*1e6;
-                        out.loc.efo=out.loc.eco/(sum(scanout.par.pattern.pointdwelltime(1:end-1)))/scanout.repetitions;
+                        out.loc.efo(loccounter,1)=out.loc.eco(loccounter,1)/(sum(scanout.par.pattern.pointdwelltime(1:end-1)))/scanout.repetitions;
                         % out.loc.efc=out.loc.ecc/(scanout.patterntotaltime-orbittime)*1e6;
-                        out.loc.efc=out.loc.ecc/(scanout.par.pattern.pointdwelltime(end))/scanout.repetitions;
+                        out.loc.efc(loccounter,1)=out.loc.ecc(loccounter,1)/(scanout.par.pattern.pointdwelltime(end))/scanout.repetitions;
                     else
                         out.loc.eco(loccounter,1)=sum(scanout.phot);
-                        out.loc.efo=out.loc.eco/(sum(scanout.par.pattern.pointdwelltime))/scanout.repetitions;
+                        out.loc.efo(loccounter,1)=out.loc.eco(loccounter,1)/(sum(scanout.par.pattern.pointdwelltime))/scanout.repetitions;
                         % out.loc.efo=out.loc.eco/(scanout.patterntotaltime);
                         out.loc.ecc(loccounter,1)=-1;
                         out.loc.efc(loccounter,1)=-1;

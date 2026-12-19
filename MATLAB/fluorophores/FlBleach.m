@@ -8,13 +8,13 @@ classdef FlBleach<Fluorophore
         end
         function Io=intensity(obj,I0,dwelltime,time,phfac)
             remainingphotons=obj.remainingphotons;
-            if remainingphotons==0
+            if remainingphotons<=0
                 Io=0;
                 return
             end
             intensity=(obj.brightness)*I0*dwelltime;
             
-            Io=min(intensity,remainingphotons);
+            Io=min(intensity,remainingphotons*phfac); % detected photons limited by remaining emitted photons*detection factor
             obj.remainingphotons=remainingphotons-Io/phfac;
         end
         function set.photonbudget(obj,val)

@@ -1,5 +1,5 @@
 addpath(genpath(fileparts(fileparts(mfilename('fullpath'))))); %add all folders to serach path
-if ~exist("psf_vecpp","var") %if PSF is already defined, we need not recalculate it if no parameters are changed
+if ~exist("psf_vecph","var") %if PSF is already defined, we need not recalculate it if no parameters are changed
     psf_vecph=PsfVectorial; %simple 2D donut PSF
 end
 pinholepos=0:100:400; %um

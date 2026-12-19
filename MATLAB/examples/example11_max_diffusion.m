@@ -1,7 +1,7 @@
 %% moving, bleaching fluorophore and tracking with Abberior sequence
 addpath(genpath(fileparts(fileparts(mfilename('fullpath'))))); %add all folders to serach path
 
-% savepath='/diffusion'; %if automated saving of results is needed
+savepath_ex11=''; %folder for automated saving of figures, e.g. '/diffusion'. Empty: figures are not saved
 %make abberior simulator
 if ~exist('sim','var') || ~isa(sim,"SimSequencefileAbberior")
     sim=SimSequencefileAbberior;
@@ -137,7 +137,7 @@ for k=1:repetitionsmsd
          [msdhf,dtmsd]=getmsd(xfl,yfl,time,msdwin,dtmsd);
         
         [msdhm,dtmsd]=getmsd(out.loc.xnm(1:indlost),out.loc.ynm(1:indlost),time,msdwin,dtmsd);
-        if ~(any(isnan(msdhm)|any(isnan(msdfl))))
+        if ~(any(isnan(msdhm)) || any(isnan(msdhf)))
             msdfl=msdfl+msdhf;
             msdmf=msdmf+msdhm;
             imsd=imsd+1;
@@ -158,7 +158,7 @@ hold off
 xlim([0,msdt(end)/1e3])
 legend("fluorophore all","D="+string(Dflr)+"µm2/s","fluorophore tracked","D="+string(Dfl)+"µm2/s","Minflux","D="+string(Dmf)+"µm2/s")
 
-% savefig(gcf,[savepath filesep 'tracks_abort_msd.fig'])
+% savefig(gcf,[savepath_ex11 filesep 'tracks_abort_msd.fig'])
 
 %% investigate maximum diffusion coefficient for various conditions
 sim.sequence=defaultsequence; %reset
@@ -174,8 +174,10 @@ for k=1:length(laserpowers)
 end
 title('laserpowers')
 f.Position=posfig;
-savefig(f,[savepath filesep 'laserpowers.fig'])
-saveas(f,[savepath filesep 'laserpowers.eps'],'epsc')
+if ~isempty(savepath_ex11)
+    savefig(f,[savepath_ex11 filesep 'laserpowers.fig'])
+    saveas(f,[savepath_ex11 filesep 'laserpowers.eps'],'epsc')
+end
 
 figure(258); clf
 subplot(3,4,1)
@@ -221,8 +223,8 @@ sim.deadtimes=defaultdeadtimes; %back to default;
 f.Position=posfig;
 title('laserpower fast')
 
-% savefig(f,[savepath filesep 'laserpowersfast.fig'])
-% saveas(f,[savepath filesep 'laserpowersfast.eps'],'epsc')
+% savefig(f,[savepath_ex11 filesep 'laserpowersfast.fig'])
+% saveas(f,[savepath_ex11 filesep 'laserpowersfast.eps'],'epsc')
 
 figure(258)
 subplot(3,4,1)
@@ -260,8 +262,8 @@ title('L')
 subplot(1,3,2)
 text(0,0.35,num2str(laserpowerLnorm','%2.2f'))
 f.Position=posfig;
-% savefig(f,[savepath filesep 'Ls.fig'])
-% saveas(f,[savepath filesep 'Ls.eps'],'epsc')
+% savefig(f,[savepath_ex11 filesep 'Ls.fig'])
+% saveas(f,[savepath_ex11 filesep 'Ls.eps'],'epsc')
 
 figure(258)
 subplot(3,4,2)
@@ -289,8 +291,10 @@ for k=1:length(photlim)
 end
 title('photon limit')
 f.Position=posfig;
-savefig(f,[savepath filesep 'photlim.fig'])
-saveas(f,[savepath filesep 'photlim.eps'],'epsc')
+if ~isempty(savepath_ex11)
+    savefig(f,[savepath_ex11 filesep 'photlim.fig'])
+    saveas(f,[savepath_ex11 filesep 'photlim.eps'],'epsc')
+end
 
 figure(258)
 subplot(3,4,3)
@@ -318,8 +322,8 @@ for k=1:length(dwelltimes)
 end
 title('pattern dwell time')
 f.Position=posfig;
-% savefig(f,[savepath filesep 'dwelltimes.fig'])
-% saveas(f,[savepath filesep 'dwelltimes.eps'],'epsc')
+% savefig(f,[savepath_ex11 filesep 'dwelltimes.fig'])
+% saveas(f,[savepath_ex11 filesep 'dwelltimes.eps'],'epsc')
 
 figure(258)
 subplot(3,4,4)
@@ -348,8 +352,8 @@ end
 sim.deadtimes=defaultdeadtimes; %back to default;
 title('pattern dwell time fast')
 f.Position=posfig;
-% savefig(f,[savepath filesep 'dwelltimesfast.fig'])
-% saveas(f,[savepath filesep 'dwelltimesfast.eps'],'epsc')
+% savefig(f,[savepath_ex11 filesep 'dwelltimesfast.fig'])
+% saveas(f,[savepath_ex11 filesep 'dwelltimesfast.eps'],'epsc')
 
 figure(258)
 subplot(3,4,4)
@@ -381,8 +385,8 @@ for k=1:length(dampingfs)
 end
 title('damping factor')
 f.Position=posfig;
-% savefig(f,[savepath filesep 'dampingfactor.fig'])
-% saveas(f,[savepath filesep 'dampingfactor.eps'],'epsc')
+% savefig(f,[savepath_ex11 filesep 'dampingfactor.fig'])
+% saveas(f,[savepath_ex11 filesep 'dampingfactor.eps'],'epsc')
 
 figure(258)
 subplot(3,4,11)
@@ -399,7 +403,7 @@ xlabel('pattern dwell time µs')
 ylabel('rmse at Dmax (nm)')
 title('damping factor')
 
-% savefig(gcf,[savepath filesep 'D_scan_vars.fig'])
+% savefig(gcf,[savepath_ex11 filesep 'D_scan_vars.fig'])
 %% compare different scan patterns
 sim.sequence=defaultsequence; %reset
 sim.makepatterns();
@@ -420,8 +424,10 @@ sim.makepatterns;
 
 title("scan patterns")
 f.Position=posfig;
-savefig(f,[savepath filesep 'scanpatterns2.fig'])
-saveas(f,[savepath filesep 'scanpatterns2.eps'],'epsc')
+if ~isempty(savepath_ex11)
+    savefig(f,[savepath_ex11 filesep 'scanpatterns2.fig'])
+    saveas(f,[savepath_ex11 filesep 'scanpatterns2.eps'],'epsc')
+end
 
 %%
 f=figure(312); clf
@@ -444,8 +450,10 @@ sim.makepatterns;
 title("D_s="+Dmaxp6+", D_o="+Dmaxopt)
 
 f.Position=posfig;
-savefig(f,[savepath filesep 'optim2.fig'])
-saveas(f,[savepath filesep 'optim2.eps'],'epsc')
+if ~isempty(savepath_ex11)
+    savefig(f,[savepath_ex11 filesep 'optim2.fig'])
+    saveas(f,[savepath_ex11 filesep 'optim2.eps'],'epsc')
+end
 
 %%
 %better estimator
@@ -456,10 +464,12 @@ sim.makepatterns;
 [Dmaxp6b,efop6b]=maxDiffusion(sim, laserpower,repetitions,[],"standard")
 
 sim.sequence=defaultsequence;
+sim.makepatterns; % rebuilds sim.estimators from the sequence, so change the estimator afterwards
 sim.estimators(4).function='est_qLSQiter2D';
-sim.estimators(4).par{3}=false; % no ccr check
-sim.estimators(4).par(1)=[];
-sim.makepatterns;
+% est_qLSQiter2D(photonsi,L,probecenter,iter,eps): "L" and "probecenter" are
+% replaced by their values in runSequenceintern (itr 4: ccrLimit=-1, i.e. no
+% center probe), iter and eps use their defaults
+sim.estimators(4).par={"L","probecenter"};
 
 [D0est,efoest]=maxDiffusion(sim, laserpower,repetitions,[],"iterLSQ")
 sim.estimators=defaultestimators;

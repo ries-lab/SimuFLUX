@@ -21,7 +21,7 @@ classdef FlBlinkBleach<Fluorophore
             intensity=(obj.brightness)*I0*dwelltime*fraction;
             %intensity=(obj.brightness/1000)*I0*dwelltime*fraction;
             remainingphotons=obj.remainingphotons;
-            Io=min(intensity,remainingphotons);
+            Io=min(intensity,remainingphotons*phfac); % detected photons limited by remaining emitted photons*detection factor
             obj.remainingphotons=remainingphotons-Io/phfac;
         end
         function makeblinkingtrace(obj)
@@ -46,6 +46,7 @@ classdef FlBlinkBleach<Fluorophore
             
             if t>trace(end,3)-dwelltime*2 %outside range
                 obj.extendblinkingtrace;% extend blinkingtrace;
+                trace=obj.blinkingtrace; % refresh local copy
             end
             ind1=obj.tind;
             if trace(ind1,3)>t %time asked that was before

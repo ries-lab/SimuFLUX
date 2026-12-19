@@ -55,7 +55,7 @@ classdef SimSequencefileAbberior<Simulator
             if ~isfield(obj.sequence,'maxOffTime') || ~isnumeric(obj.sequence.maxOffTime)&&strcmp(obj.sequence.maxOffTime,'unspecified')
                 maxOffTime=20; %ms
             else
-                maxOffTime=obj.sequence.maxOffTime*1e6; % to us
+                maxOffTime=obj.sequence.maxOffTime*1e3; % s to ms
             end
             offtimestamp=0;
             if loclimit==-1
@@ -91,7 +91,7 @@ classdef SimSequencefileAbberior<Simulator
                         probecenter=false;
                         cfr=-1;
                     end
-                    minphot=itrs(itr).bgcThreshold*scanouth.time.patterntotaltime*1e-6;
+                    minphot=itrs(itr).bgcThreshold*scanouth.time.patterntotaltime*1e-3; % Hz * ms -> photons
                     if sum(scanouth.phot)<minphot 
                         if scanouth.time.averagetime>offtimestamp+maxOffTime
                             abortphot=true;
@@ -131,10 +131,10 @@ classdef SimSequencefileAbberior<Simulator
                         
 
                         %recenter
-                        if ~any(isnan(xestabs)) %recenter EOD
+                        if ~any(isnan(xestabs(estimator.dim))) %recenter EOD (test only dims of current iteration)
                             obj.posEOD(estimator.dim)=obj.posEOD(estimator.dim)+xesth;
                         end
-                        if itr>=maxiter+obj.sequence.headstart+1 && ~any(isnan(xestabs)) %recenter Galvo
+                        if itr>=maxiter+obj.sequence.headstart+1 && ~any(isnan(xestabs(estimator.dim))) %recenter Galvo
                             dampf=2^(-obj.sequence.damping);
                             xold=obj.posgalvo;
                             dimgalvo=setdiff(estimator.dim,3); %do not correct z with a galvo
@@ -150,11 +150,11 @@ classdef SimSequencefileAbberior<Simulator
                     if itrs(itr).ccrLimit>-1 %probe center
                         out.loc.eco(loccounter,1)=sum(scanout.phot(1:end-1));
                         out.loc.ecc(loccounter,1)=sum(scanout.phot(end));
-                        out.loc.efo=out.loc.eco/(sum(scanout.par.pattern.pointdwelltime(1:end-1)))/scanout.repetitions;
-                        out.loc.efc=out.loc.ecc/(scanout.par.pattern.pointdwelltime(end))/scanout.repetitions;
+                        out.loc.efo(loccounter,1)=out.loc.eco(loccounter,1)/(sum(scanout.par.pattern.pointdwelltime(1:end-1)))/scanout.repetitions;
+                        out.loc.efc(loccounter,1)=out.loc.ecc(loccounter,1)/(scanout.par.pattern.pointdwelltime(end))/scanout.repetitions;
                     else
                         out.loc.eco(loccounter,1)=sum(scanout.phot);
-                        out.loc.efo=out.loc.eco/(sum(scanout.par.pattern.pointdwelltime))/scanout.repetitions;
+                        out.loc.efo(loccounter,1)=out.loc.eco(loccounter,1)/(sum(scanout.par.pattern.pointdwelltime))/scanout.repetitions;
                         out.loc.ecc(loccounter,1)=-1;
                         out.loc.efc(loccounter,1)=-1;
                         cfr=-1;
