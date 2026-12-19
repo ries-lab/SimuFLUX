@@ -46,9 +46,17 @@ def effField(sys, out=None, opt=None):
     if opt is None or not isinstance(opt, dict):
         opt = {}
 
+    # MATLAB passes structs by value: work on shallow copies so that the
+    # caller's dicts (e.g. PsfVectorial.parameters) are not modified
+    # (review P4). Only top-level keys are (re)assigned below.
+    sys = dict(sys)
     if out is None:
         out = {}
+    else:
+        out = dict(out)
+    if out.get('dr') is None:
         out['dr'] = opt.get('pixSize', 1)
+    if out.get('dz') is None:
         out['dz'] = opt.get('pixSize', 1)
 
     m = int(np.ceil(sys['rz'] / out['dz']))
