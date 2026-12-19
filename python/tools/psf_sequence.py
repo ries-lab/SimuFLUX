@@ -27,7 +27,13 @@ def psf_sequence(sq, psfvec=None, seq=None):
                 psfvec.setpar(**{k: ssth})
         
         if "pinhole" in sq['global']['addpar'].keys():
-            psfvec.setpinhole(**sq['global']['addpar']['pinhole'])
+            ph = sq['global']['addpar']['pinhole']
+            if isinstance(ph, dict):
+                psfvec.setpinhole(**ph)
+            elif isinstance(ph, (list, tuple)):
+                psfvec.setpinhole(*ph)  # MATLAB-style name-value pairs, e.g. ["AU", 1]
+            else:
+                psfvec.setpinhole(ph)
     
     nItr = len(sq['Itr'])
     psfs = [None]*nItr
@@ -36,7 +42,7 @@ def psf_sequence(sq, psfvec=None, seq=None):
         if itr['Mode'] == 'PSF_vectorial':
             psfs[k] = psfvec
         else:
-            psfs[k] = globals()[itr['Mode']]
+            psfs[k] = globals()[itr['Mode']]()  # construct an instance, as MATLAB eval does
         phasemasks[k] = itr['par']
 
     return psfs, phasemasks

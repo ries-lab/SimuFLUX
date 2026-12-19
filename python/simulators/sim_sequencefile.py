@@ -114,9 +114,9 @@ class SimSequencefile(Simulator):
         if 'maxOffTime' not in self.sequence.keys() or \
             ((not (isinstance(self.sequence['maxOffTime'], (int, float))) \
                 and self.sequence['maxOffTime'] == 'unspecified')):
-            maxOffTime = 3
+            maxOffTime = 3  # ms
         else:
-            maxOffTime = self.sequence['maxOffTime']*1e6  # to us
+            maxOffTime = self.sequence['maxOffTime']*1e3  # s to ms
         
         offtimestamp = 0
 
@@ -133,7 +133,7 @@ class SimSequencefile(Simulator):
         numitr, itr = 0, 0
         abortphot = False
         stickinesscounter = 0
-        xest = np.array([0,0,0])
+        xest = np.array([0,0,0], dtype=float)
         par = []
         raw = []
         flpos = []
@@ -163,13 +163,14 @@ class SimSequencefile(Simulator):
 
                 if itrs[itr]['ccrLimit'] > -1:
                     probecenter = True
-                    cfr = scanout.phot[-1]/self.sequence['ctrDwellFactor']/np.sum(scanout.phot[:-1])
+                    cfr = float(np.ravel(scanout.phot)[-1]/self.sequence['ctrDwellFactor']/np.sum(scanout.phot[:-1]))
                     abortccr = cfr > itrs[itr]['ccrLimit']
                 else:
                     probecenter = False
                     cfr = -1
 
-                minphot = itrs[itr]['bgcThreshold']*scanouth.time.patterntotaltime*1e-6
+                # bgcThreshold in Hz, patterntotaltime in ms -> photons
+                minphot = itrs[itr]['bgcThreshold']*scanouth.time.patterntotaltime*1e-3
 
                 if np.sum(scanouth.phot) < minphot:
                     if scanouth.time.averagetime > (offtimestamp+maxOffTime):
@@ -198,8 +199,11 @@ class SimSequencefile(Simulator):
                     estimator = self.estimators[itr]
                     estf = globals()[estimator['function']]
                     estpar = estimator['par'].copy()
-                    lenbe = (len(self.background_estimated)-1) if (isinstance(self.background_estimated, list) or isinstance(self.background_estimated, np.ndarray)) else 1
-                    bg_est = self.background_estimated[np.minimum(itr,lenbe)] if lenbe > 1 else self.background_estimated
+                    be = self.background_estimated
+                    if np.ndim(be) > 0:  # one value per iteration, last one used for later iterations
+                        bg_est = np.ravel(be)[min(itr, np.size(be)-1)]
+                    else:
+                        bg_est = be
                     estpar = replace_in_list(estpar,
                                             'patternpos', patternpos,
                                             'L', L,
@@ -229,13 +233,13 @@ class SimSequencefile(Simulator):
                 if itrs[itr]['ccrLimit'] > -1:  # probe center
                     loc.eco[loccounter,0] = np.sum(scanout.phot[:-1])
                     loc.ecc[loccounter,0] = np.sum(scanout.phot[-1])
-                    
-                    # TODO: .squeeze() should be OK, since this should reference len(pdt) == 2 case from simulator.py definePattern
-                    loc.efo=loc.eco/(np.sum(scanout.par.pattern.pointdwelltime.squeeze()[:-1]))/scanout.repetitions
-                    loc.efc=loc.ecc/(scanout.par.pattern.pointdwelltime.squeeze()[-1])/scanout.repetitions
+                    # efo/efc only for the current localization (B8)
+                    pdt = np.ravel(scanout.par.pattern.pointdwelltime)
+                    loc.efo[loccounter,0] = loc.eco[loccounter,0]/np.sum(pdt[:-1])/scanout.repetitions
+                    loc.efc[loccounter,0] = loc.ecc[loccounter,0]/pdt[-1]/scanout.repetitions
                 else:
                     loc.eco[loccounter,0] = np.sum(scanout.phot)
-                    loc.efo = loc.eco/(np.sum(scanout.par.pattern.pointdwelltime))/scanout.repetitions
+                    loc.efo[loccounter,0] = loc.eco[loccounter,0]/np.sum(scanout.par.pattern.pointdwelltime)/scanout.repetitions
                     loc.ecc[loccounter,0] = -1
                     loc.efc[loccounter,0] = -1
                     cfr = -1
@@ -325,10 +329,7 @@ class SimSequencefile(Simulator):
 
         for k in range(repetitions):
             if resetfluorophores:
-                try:
-                    self.fluorophores[0].reset()
-                except TypeError:
-                    self.fluorophores.reset()
+                self.fluorophores.reset(self.time)
             out2 = self.runSequenceintern()
             out = self.appendout(out, out2)
         
@@ -356,14 +357,11 @@ class SimSequencefile(Simulator):
             if self.time > (timestart+maxtime):
                 break
             prog=reps/maxrep*100
-            try:
-                prog = np.maximum(prog, (self.time-timestart)/maxtime*100)[0]
-            except IndexError:
-                prog = np.maximum(prog, (self.time-timestart)/maxtime*100)
+            prog = max(prog, float(np.ravel((self.time-timestart)/maxtime*100)[0]))
             print(f"\rscouting, progress: {prog:3.0f}%", end="", flush=True)
             for pind in range(self.scoutingcoordinates.shape[0]):
                 self.posgalvo[:2] = self.scoutingcoordinates[pind,:]
-                self.posEOD = np.array([0,0,0])
+                self.posEOD = np.array([0,0,0], dtype=float)
                 out2 = self.runSequence()
                 out = self.appendout(out, out2)
                 if self.fluorophores.allbleached:
@@ -398,7 +396,7 @@ class SimSequencefile(Simulator):
             ax = axis
 
         if xvalues == "itr":
-            xv = out.loc.locounter
+            xv = out.loc.loccounter
             xtxt = "time (itr)"
         elif xvalues == "time":
             xv = out.loc.time
@@ -418,17 +416,13 @@ def makehexgrid(roi, d):
     h = d*np.cos(np.pi/6)  # 30 degrees
     numpx = (roi[1,0]-roi[0,0])/h
     numpy = (roi[1,1]-roi[0,1])/d
-    # TODO: Not totally comfortable with the +1
-    pos = np.zeros((np.ceil(numpx*numpy).astype(int)+1,2))
-    ind = 0
-    numprange = numpy - np.arange(int(numpx+numpy)+1)
+    pos = []
+    numprange = numpy - np.arange(int(np.floor(numpx+numpy))+1)  # MATLAB numpy:-1:-numpx
     for ll in numprange:
-        for k in np.arange(numpx):
+        for k in np.arange(np.floor(numpx)+1):  # MATLAB 0:numpx
             x = k*h+roi[0,0]
             y = ll*d+k*d/2+roi[0,1]
             if x<= roi[1,0] and y<= roi[1,1] and x>=roi[0,0] and y>=roi[0,1]:
-                pos[ind,:] = np.array([x,y])
-                ind += 1
-    pos = pos[:ind,:]
+                pos.append([x,y])
 
-    return pos
+    return np.array(pos, dtype=float).reshape(-1, 2)

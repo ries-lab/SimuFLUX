@@ -45,12 +45,11 @@ class PatternScan:
     bgphot_est: np.typing.ArrayLike = None
     intensity: np.typing.ArrayLike = None
     flpos: np.typing.ArrayLike = None
-    flint = np.typing.ArrayLike = None
+    flint: np.typing.ArrayLike = None
     time: Time = field(default_factory=lambda: Time())
     counter: int = None
     repetitions: int = 1
     par: dict  = None
-    time: float = 0
     pattern: Pattern = field(default_factory=lambda: Pattern())
 
 @dataclass
@@ -63,7 +62,7 @@ class Par:
     orbitpoints: int = 4  # orbitpoints
     orbitL: float = 100  # diamter of the scan pattern
     probecenter: bool = True  # If to perform a central measurement (cfr check)
-    pointdwelltime: float = .01  # (us) length of a point measurement. Single value, vector with length of the pattern or vector with length 2, then the second value is used for central measurement
+    pointdwelltime: float = .01  # (ms) length of a point measurement. Single value, vector with length of the pattern or vector with length 2, then the second value is used for central measurement
     laserpower: float = 1.0  # usually we use relative, but can also be absolute.
     repetitions: int = 1  # repetitions of the patern scan before position estimation
     dim: tuple = (0,1)  # dimensions in which the scan is performed
@@ -111,6 +110,19 @@ def initlocs(maxlocalizations, fields):
     locs = {f: np.zeros((maxlocalizations,1)) for f in fields}
     return SimpleNamespace(**locs)
 
+def _nanstd_matlab(x):
+    """Column-wise std ignoring NaN with N-1 normalization, like MATLAB
+    std(x,[],1,'omitnan'): 0 for a single value, NaN for no value."""
+    x = np.atleast_2d(np.asarray(x, dtype=float))
+    n = np.sum(~np.isnan(x), axis=0)
+    out = np.full(x.shape[1], np.nan)
+    for c in range(x.shape[1]):
+        if n[c] == 1:
+            out[c] = 0.0
+        elif n[c] > 1:
+            out[c] = np.nanstd(x[:, c], ddof=1)
+    return out
+
 def removeempty(loc, loccounter):
     try:
         fields = loc.keys()
@@ -153,10 +165,8 @@ class Simulator:
     
     @posgalvo.setter
     def posgalvo(self, val):
-        if not isinstance(val, np.ndarray):
-            self._posgalvo = np.array(val, dtype=float)
-        else:
-            self._posgalvo = val
+        # always float, so that in-place updates are not truncated
+        self._posgalvo = np.asarray(val, dtype=float)
 
     @property
     def posEOD(self):
@@ -164,10 +174,8 @@ class Simulator:
     
     @posEOD.setter
     def posEOD(self, val):
-        if not isinstance(val, np.ndarray):
-            self._posEOD = np.array(val, dtype=float)
-        else:
-            self._posEOD = val
+        # always float, so that in-place updates are not truncated
+        self._posEOD = np.asarray(val, dtype=float)
 
     def defineComponent(self, key, type_, functionhandle, parameters=None, dim=(0, 1, 2)):
         self.patterns[key] = Component(functionhandle=functionhandle,  
@@ -179,8 +187,8 @@ class Simulator:
         orbitL = kwargs.get("orbitL", 100)
         pattern = Pattern(repetitions = kwargs.get("repetitions", 1),  
                           par = Par(**kwargs),
-                          pos = kwargs.get("patternpos", np.atleast_2d(np.array([0.0, 0.0, 0.0]))),
-                          zeropos = kwargs.get("zeropos", np.array([[0.0]])),
+                          pos = np.atleast_2d(np.asarray(kwargs.get("patternpos", [0.0, 0.0, 0.0]), dtype=float)),
+                          zeropos = np.atleast_2d(np.asarray(kwargs.get("zeropos", 0.0), dtype=float)),
                           L = orbitL,
                           dim = kwargs.get("dim", (0, 1)),
                           type = "pattern")
@@ -190,11 +198,11 @@ class Simulator:
                                                   kwargs.get("probecenter", True), kwargs.get("orbitorder", None))
             pattern.pos *= orbitL / 2
         
-        zeropos = kwargs.get("zeropos", np.array([[0.0]]))
+        zeropos = np.atleast_2d(np.asarray(kwargs.get("zeropos", 0.0), dtype=float))
 
         if (pattern.pos.shape[0] == 1) and (zeropos.shape[1] > 1):
             pattern.pos = np.tile(pattern.pos, (zeropos.shape[1], 1))
-        if (pattern.pos.shape[0] > 1) and (isinstance(zeropos, int) or (zeropos.shape[1] <= 1)):
+        if (pattern.pos.shape[0] > 1) and (zeropos.shape[1] <= 1):
             zeropos = np.tile(zeropos, (1, pattern.pos.shape[0]))
         
         phasemask = kwargs.get("phasemask", "")
@@ -213,20 +221,16 @@ class Simulator:
             pattern.psf[k].calculatePSFs(phasemask, pattern.zeropos[:,k])
             pattern.laserpower.append(kwargs.get("laserpower", 1))
         
-        pdt = kwargs.get("pointdwelltime", [0.01])
-        if isinstance(pdt, (int, float)):
-            pdt = np.array([pdt])
+        # pointdwelltime is always stored as a (1, numpoints) float array
+        pdt = np.ravel(np.asarray(kwargs.get("pointdwelltime", 0.01), dtype=float))
         if len(pdt) == pattern.pos.shape[0]:
-            pattern.pointdwelltime = pdt
+            pattern.pointdwelltime = pdt.reshape(1, -1).copy()
         else:
             pattern.pointdwelltime = np.zeros((1,pattern.pos.shape[0])) + pdt[0]
 
         if len(pdt) == 2:
             # by default, the central measurement is last
-            if len(pattern.pointdwelltime.shape) > 1:
-                pattern.pointdwelltime[:,-1] = pdt[1]
-            else:
-                pattern.pointdwelltime[-1] = pdt[1]
+            pattern.pointdwelltime[:,-1] = pdt[1]
 
         self.patterns[key] = pattern
 
@@ -250,27 +254,16 @@ class Simulator:
 
         for _ in range(repetitions):
             for k in range(numpoints):
+                dwelltime = pattern.pointdwelltime[0,k]  # scalar, ms
                 timep += time   # for calculating average time point
                 flposh, isactive = fluorophores.position(time)
-                flposrel = flposh - posgalvo
-                # print(f"simulator any active: {np.any(isactive)}")
-                # if not np.any(isactive):
-                #     intensityh, pinholehfac, flint, intensity = 0, 0, 0, 0
-                # else:
-                # print("shapes", flposrel.shape, pattern.pos.shape, posEOD.shape)
-                # Try/except block to mimic MATLAB indexing behavior
-                try:
-                    flposrel[:,2] = flposrel[:,2]-pattern.pos[k,2]-posEOD[:,2]  # EOD used for DM: descanned in z
-                    patternpos = pattern.pos[k,:]+posEOD  # EOD: only in xy (non-desceanned)
-                    patternpos[:,2] = 0
-                except IndexError:
-                    try:
-                        flposrel[2] = flposrel[2]-pattern.pos[k,2]-posEOD[2]
-                        patternpos = pattern.pos[k,:]+posEOD  # EOD: only in xy (non-desceanned)
-                        patternpos[2] = 0
-                    except IndexError:
-                        patternpos = pattern.pos[k,:]+posEOD
-                        
+                isactive = np.atleast_1d(isactive)
+                flposrel = np.atleast_2d(flposh - posgalvo)  # (numfl, 3)
+                # EOD used for DM: descanned in z
+                flposrel[:,2] = flposrel[:,2]-pattern.pos[k,2]-posEOD[2]
+                patternpos = pattern.pos[k,:]+posEOD  # EOD: only in xy (non-descanned)
+                patternpos[2] = 0
+
                 intensityh, pinholehfac = pattern.psf[k].intensity(flposrel[isactive,:],
                                                                    patternpos,
                                                                    pattern.phasemask[k], 
@@ -280,14 +273,14 @@ class Simulator:
                 
                 intensityh *= pattern.laserpower[k]
                 flint = fluorophores.intensity(intensityh,
-                                               pattern.pointdwelltime[:,k],
+                                               dwelltime,
                                                time,
                                                pinholehfac)
                 intensity = np.sum(flint, axis=0)
                 flpos += flposh
-                flintall[isactive,:] += flint
-                time = time + pattern.pointdwelltime[:,k] + deadtimes.point
-                bgphoth = background * pattern.pointdwelltime[:,k] * pattern.laserpower[k]
+                flintall[isactive,:] += np.reshape(flint, (-1, 1))
+                time = time + dwelltime + deadtimes.point
+                bgphoth = background * dwelltime * pattern.laserpower[k]
                 bgphot += bgphoth
                 intall[k] += intensity + bgphoth  # sum over repetitions, fluorophores
             time = time + deadtimes.pattern
@@ -340,17 +333,17 @@ class Simulator:
         bleached = False
         loccounter = -1
 
-        pos = [None]*(maxlocalizations*numpat)
-        int = [None]*(maxlocalizations*numpat)
-        fl = SimpleNamespace(pos=pos,int=int)
+        flposl = []  # per localization: (numfl, 3)
+        flintl = []  # per localization: (numfl,)
         par = []
         deadtimes = self.deadtimes
+        scanout = None
 
         for k in range(maxlocalizations):
             if self.fluorophores.remainingphotons < 1:
                 bleached = True
                 break
-            posgalvo_beforecenter = self.posgalvo
+            posgalvo_beforecenter = self.posgalvo.copy()
             xest = np.array([0,0,0], dtype=float)
             loccounter_seq = loccounter + 1  # XXXX 9.2.25
             for s in range(numseq):
@@ -370,11 +363,9 @@ class Simulator:
                     loc.xfl1[loccounter] = flpos[0]
                     loc.yfl1[loccounter] = flpos[1]
                     loc.zfl1[loccounter] = flpos[2]
-                    fl.pos[loccounter] = np.zeros((scanout.flpos.shape[0],3))
-                    fl.pos[loccounter][:scanout.flpos.shape[0],:] = scanout.flpos
-                    fl.int[loccounter] = np.zeros((scanout.flpos.shape[0],3))
-                    fl.int[loccounter][:scanout.flpos.shape[0],:] = scanout.flint
-                    if k == 1:
+                    flposl.append(np.array(scanout.flpos, dtype=float))
+                    flintl.append(np.ravel(scanout.flint).astype(float))
+                    if k == 0:  # just first localization
                         while len(par) < (s+1):
                             par.append([])
                         par[s] = scanout.par
@@ -389,10 +380,12 @@ class Simulator:
                                                   'background_estimated', self.background_estimated,
                                                   'iteration', s)
                     xesth = component.functionhandle(scanout.photrate,*component_par)
+                    xesth = np.ravel(np.asarray(xesth, dtype=float))
+                    cdim = np.atleast_1d(np.asarray(component.dim, dtype=int))
                     if len(xesth)==3:
-                        xest[np.array(component.dim)] = xesth[np.array(component.dim)]
+                        xest[cdim] = xesth[cdim]
                     else:
-                        xest[np.array(component.dim)] = xesth
+                        xest[cdim] = xesth
                     xesttot = xest + posgalvo_beforecenter
                     loc.xgalvo[loccounter] = self.posgalvo[0]
                     loc.ygalvo[loccounter] = self.posgalvo[1]
@@ -406,8 +399,9 @@ class Simulator:
                                                                 self.posgalvo, 
                                                                 self.posEOD, 
                                                                 *component.parameters)
-                    self.posgalvo[np.array(component.dim)] = posgalvo[np.array(component.dim)]
-                    self.posEOD[np.array(component.dim)] = posEOD[np.array(component.dim)]
+                    cdim = np.atleast_1d(np.asarray(component.dim, dtype=int))
+                    self.posgalvo[cdim] = np.asarray(posgalvo, dtype=float)[cdim]
+                    self.posEOD[cdim] = np.asarray(posEOD, dtype=float)[cdim]
                     self.time += deadtimes.positionupdate
                 elif type_ == "background":
                     component_par = replace_in_list(component.parameters.copy(),
@@ -424,17 +418,25 @@ class Simulator:
             loc.ynm[loccounter_seq:(loccounter+1)] = xesttot[1]
             loc.znm[loccounter_seq:(loccounter+1)] = xesttot[2]
             self.time += deadtimes.localization
-        loc = removeempty(loc, loccounter)
+        nloc = loccounter + 1  # loccounter is the 0-based index of the last entry
+        loc = removeempty(loc, nloc)
         loc.abortcondition = np.zeros(loc.phot.shape)
-        loc.abortcondition[-1] = 1 + 2*bleached
+        if loc.abortcondition.size > 0:
+            loc.abortcondition[-1] = 1 + 2*bleached
+        numfl = self.fluorophores.numberOfFluorophores
+        fl = SimpleNamespace(
+            pos=np.array(flposl) if nloc > 0 else np.zeros((0, numfl, 3)),  # (loc, numfl, 3)
+            int=np.array(flintl) if nloc > 0 else np.zeros((0, numfl)))     # (loc, numfl), as MATLAB
         out = SimpleNamespace(loc=loc,
-                              raw=photch[:loccounter,:],
+                              raw=photch[:nloc,:],
                               fluorophores = fl,
-                              bg_photons_gt = photbg[:loccounter].T,
+                              bg_photons_gt = photbg[:nloc].T,
                               par = par,
                               duration = self.time-timestart)
         if hasattr(scanout, 'bgphot_est'):
-            out.bg_photons_est = np.sum(scanout.bgphot_est, axis=0)
+            out.bg_photons_est = np.atleast_1d(np.sum(scanout.bgphot_est, axis=0))
+        else:
+            out.bg_photons_est = np.zeros(1)
         return out
     
     def runSequence(self, seq, **kwargs):
@@ -469,8 +471,13 @@ class Simulator:
         else:
             sr = out2.raw.shape
             if len(sr)==2:  # Abberior
-                # print(f"out1.raw.shape: {out1.raw.shape} out2.raw.shape: {out2.raw.shape}")
-                out1.raw = np.concatenate((out1.raw, out2.raw), axis=0)
+                # runs can have different pattern lengths: pad with zeros as MATLAB does
+                ncol = max(out1.raw.shape[1], sr[1])
+                r1 = np.zeros((out1.raw.shape[0], ncol))
+                r1[:, :out1.raw.shape[1]] = out1.raw
+                r2 = np.zeros((sr[0], ncol))
+                r2[:, :sr[1]] = out2.raw
+                out1.raw = np.concatenate((r1, r2), axis=0)
             else:
                 out1.raw = np.concatenate((out1.raw, np.expand_dims(out2.raw, axis=0)), axis=0)
             out1.fluorophores.pos = np.concatenate((out1.fluorophores.pos, out2.fluorophores.pos), axis=0)
@@ -492,7 +499,7 @@ class Simulator:
                 pos_pattern = pos_pattern[orbit_order]
             return pos_pattern
         elif pattern_type == "zscan":
-            pos_pattern = np.array([[0, 0, -1], [0, 0, -1]], dtype=float)
+            pos_pattern = np.array([[0, 0, -1], [0, 0, 1]], dtype=float)
             if use_center:
                 pos_pattern = np.vstack([pos_pattern, [0, 0, 0]], dtype=float)
             return pos_pattern
@@ -507,10 +514,8 @@ class Simulator:
         
         flpos = position
         brightness = self.fluorophores.brightness
-        try:
-            bg = self.background / brightness[0]  # Hack, to not have to calculate with all fluorophores
-        except (TypeError, IndexError):
-            bg = self.background / brightness
+        # Hack, to not have to calculate with all fluorophores
+        bg = self.background / float(np.ravel(brightness)[0])
         pattern = self.patterns[patternnames]
 
         def pi(dpos):
@@ -524,7 +529,7 @@ class Simulator:
                                              pattern.pos[k,:], 
                                              pattern.phasemask[k], 
                                              pattern.zeropos[:,k])
-            ih = np.sum(ih + bg)
+            ih = float(np.sum(ih + bg))
 
             ihm = 0
             for m in reversed(range(pattern.zeropos.shape[1])):
@@ -533,7 +538,7 @@ class Simulator:
                                                    pattern.pos[m,:], 
                                                    pattern.phasemask[m], 
                                                    pattern.zeropos[:,m])
-                ihm += np.sum(ihmp + bg)
+                ihm += float(np.sum(ihmp + bg))
 
             return ih / ihm
         
@@ -541,7 +546,7 @@ class Simulator:
         IFisher = np.zeros((len(dim), len(dim)))
 
         for k in reversed(range(pattern.zeropos.shape[1])):
-            dpdc = np.zeros(len(dim))
+            dpdc = np.zeros(3)  # indexed by absolute dimension
             for coord in range(len(dim)):
                 dposa = np.zeros(3)
                 dposa[dim[coord]] = eps / 2
@@ -630,10 +635,10 @@ class Simulator:
             if pattern.type == "pattern":
                 sh = self.calculateCRBpattern(seqk, dim=pattern.dim)
                 if hasattr(out.loc, 'seq'):
-                    ind = (out.loc.seq.squeeze() == k) & filter
+                    ind = (np.ravel(out.loc.seq) == k) & filter
                 else:
                     ind = filter
-                phot = np.mean(out.loc.phot[ind],axis=0)
+                phot = np.mean(np.ravel(out.loc.phot)[ind])
                 dim = np.array(pattern.dim)
                 sigmaCRB1[dim] = sh[dim]
                 sigmaCRB[dim] = sigmaCRB1[dim]/np.sqrt(phot)
@@ -656,21 +661,21 @@ class Simulator:
         if filter is None:
             filter = np.ones(out.loc.xnm.shape, dtype=bool)
         
-        ind = filter.squeeze()
+        ind = np.ravel(filter).astype(bool)
         photraw = out.raw.copy()
-        xest = np.column_stack((out.loc.xnm[ind], out.loc.ynm[ind], out.loc.znm[ind]))
-        # print("xnm ynm ", out.loc.xnm[:6], out.loc.ynm[:6], xest.shape)
-        flpos = np.column_stack((out.loc.xfl1[ind], out.loc.yfl1[ind], out.loc.zfl1[ind]))
+        rv = lambda a: np.ravel(a)[ind]
+        xest = np.column_stack((rv(out.loc.xnm), rv(out.loc.ynm), rv(out.loc.znm)))
+        flpos = np.column_stack((rv(out.loc.xfl1), rv(out.loc.yfl1), rv(out.loc.zfl1)))
         # print("xest ", xest.shape, xest[:6])
         # print("flpos ", flpos.shape, flpos[:6])
 
         if hasattr(out.loc, 'seq'):
-            sunique = np.unique(out.loc.seq[ind])
+            sunique = np.unique(np.ravel(out.loc.seq)[ind])
             phot = 0
             photch = []
             for k in range(len(sunique)):
-                indu = (out.loc.seq == sunique[k]).squeeze()
-                phot += np.mean(out.loc.phot[ind&indu])
+                indu = np.ravel(out.loc.seq) == sunique[k]
+                phot += np.mean(np.ravel(out.loc.phot)[ind&indu])
                 photch = np.hstack([photch, np.mean(photraw[ind&indu,:],axis=0)])
             photch = photch[photch!=-1]
         else:
@@ -685,8 +690,8 @@ class Simulator:
         st.phot = np.nanmean(phot)
         st.phot_signal = st.phot - st.bg_photons_gt
         st.pos = np.nanmean(xest, axis=0)
-        st.std = np.nanstd(xest-flpos, axis=0)
-        st.stdraw = np.nanstd(xest, axis=0)
+        st.std = _nanstd_matlab(xest-flpos)  # N-1 normalization, as MATLAB std
+        st.stdraw = _nanstd_matlab(xest)
         st.rmse = np.sqrt(np.nanmean((xest - flpos) ** 2, axis=0))
         # print("rmse ", st.rmse, st.rmse[:6])
         st.bias = np.nanmean(xest - flpos, axis=0)
@@ -720,7 +725,7 @@ class Simulator:
             print(f'photch: {", ".join(list(map(ff1.format, st.photch)))}',
                   f'mean(phot): {ff1.format(st.phot)}', 
                   bgtxt, bgtxtg, ratetxt, 
-                  f'duration ms: {", ".join(list(map(ff1.format, st.duration)))}')
+                  f'duration ms: {", ".join(list(map(ff1.format, np.atleast_1d(st.duration))))}')
             print(f'std:  {", ".join(list(map(ff.format, st.std)))}', 
                   f'rmse: {", ".join(list(map(ff.format, st.rmse)))}', 
                   f'pos: {", ".join(list(map(ff.format, st.pos)))}',
@@ -770,7 +775,7 @@ class Simulator:
             statsall = []
 
         coords = ["x", "y", "z"]
-        posold = fl.pos[dimscan]
+        posold = float(fl.pos[dimscan])
         for k in range(len(xcoords)):
             fl.pos[dimscan] = xcoords[k]
             # print(f"scan_fov fl.pos after shift: {fl.pos}")
@@ -785,6 +790,7 @@ class Simulator:
             so.phot[k] = stats.phot
             if return_stats:
                 statsall.append(stats)
+        fl.pos[dimscan] = posold  # restore the original position
         so.stdrel = so.std/so.sCRB
         so.biasrel = so.bias/so.pos
         so.xcoords = xcoords
@@ -811,7 +817,6 @@ class Simulator:
                     ylab += "/"
 
             plt.ylabel(f"{ylab} (nm)")
-            fl.pos[dimscan] = posold  # Assumes `fl_pos` is mutable and linked
             plt.xlabel(f"{coords[dimscan]} position (nm)")
             plt.title(title)
 
@@ -842,7 +847,7 @@ class Simulator:
             root = tk.Tk()
             root.withdraw()
 
-            fname = filedialog.askopenfilename()
+            fname = filedialog.asksaveasfilename()
 
             if fname == "":
                 return 
